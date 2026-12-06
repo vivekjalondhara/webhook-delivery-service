@@ -1,0 +1,1635 @@
+openapi: 3.1.0
+info:
+  title: Webhook Delivery Service API
+  version: 1.0.0
+paths:
+  /api/health:
+    get:
+      operationId: getHealth
+      responses:
+        '200':
+          description: Service is running
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /api/health/live:
+    get:
+      operationId: getLiveness
+      description: Liveness probe. The process answers; dependencies are not checked (a restart would not fix them). Never rate limited.
+      responses:
+        '200':
+          description: Process is running
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+  /api/health/ready:
+    get:
+      operationId: getReadiness
+      description: Readiness probe. 200 when Postgres and Redis answer within 2 s and the process is not shutting down; 503 otherwise, so a load balancer stops sending traffic. Never rate limited.
+      responses:
+        '200':
+          description: Ready to take requests
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReadinessResponse'
+        '503':
+          description: Not ready (a dependency is down, or the process is shutting down)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReadinessResponse'
+  /api/auth/register:
+    post:
+      operationId: register
+      description: Create an account. Does not log in; call /api/auth/login next.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      responses:
+        '201':
+          description: Account created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /api/auth/login:
+    post:
+      operationId: login
+      description: Check email and password and start a session. Sets an httpOnly
+        `sid` cookie; send it on later requests.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Logged in
+          headers:
+            Set-Cookie:
+              schema:
+                type: string
+              description: 'sid=...; HttpOnly; SameSite=Strict'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /api/auth/logout:
+    post:
+      operationId: logout
+      description: End the current session and clear the cookie. Safe to call when
+        not logged in.
+      responses:
+        '200':
+          description: Logged out
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /api/auth/me:
+    get:
+      operationId: getMe
+      security:
+        - SessionCookie: []
+      responses:
+        '200':
+          description: The logged-in user
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /api/event-types:
+    get:
+      operationId: listEventTypes
+      description: Event types an endpoint can subscribe to. Users see active
+        types; the admin also sees deactivated ones.
+      security:
+        - SessionCookie: []
+      responses:
+        '200':
+          description: Event types, sorted by name
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventTypeListResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /api/admin/event-types:
+    post:
+      operationId: createEventType
+      description: Admin only. The name is permanent once created.
+      security:
+        - SessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateEventTypeRequest'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventTypeResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /api/admin/event-types/{name}:
+    patch:
+      operationId: updateEventType
+      description: Admin only. Change the description or turn the type on or off.
+        The name cannot change; to "rename", create a new type and deactivate
+        the old one.
+      security:
+        - SessionCookie: []
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+            example: order.paid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateEventTypeRequest'
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventTypeResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /api/endpoints:
+    get:
+      operationId: listEndpoints
+      description: Your endpoints, newest first.
+      security:
+        - SessionCookie: []
+      responses:
+        '200':
+          description: Endpoints
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EndpointListResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/ServerError'
+    post:
+      operationId: createEndpoint
+      description: Register a URL and the event types it receives. The response
+        holds the signing secret; it is never shown again.
+      security:
+        - SessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateEndpointRequest'
+      responses:
+        '201':
+          description: Created, with the signing secret
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreatedEndpointResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /api/endpoints/{id}:
+    parameters:
+      - $ref: '#/components/parameters/EndpointId'
+    get:
+      operationId: getEndpoint
+      security:
+        - SessionCookie: []
+      responses:
+        '200':
+          description: The endpoint
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EndpointResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '500':
+          $ref: '#/components/responses/ServerError'
+    patch:
+      operationId: updateEndpoint
+      description: Change the URL, description, status or event types. A new
+        event_types list replaces the old one and applies to events published
+        from now on.
+      security:
+        - SessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateEndpointRequest'
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EndpointResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '500':
+          $ref: '#/components/responses/ServerError'
+    delete:
+      operationId: deleteEndpoint
+      description: Stop and remove the endpoint. Its history is kept.
+      security:
+        - SessionCookie: []
+      responses:
+        '200':
+          description: Deleted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /api/endpoints/{id}/rotate-secret:
+    parameters:
+      - $ref: '#/components/parameters/EndpointId'
+    post:
+      operationId: rotateEndpointSecret
+      description: Create a new signing secret. The old one keeps signing for
+        grace_seconds (default 24 hours), so deliveries carry both signatures
+        while you switch. grace_seconds 0 stops the old secret at once.
+      security:
+        - SessionCookie: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RotateSecretRequest'
+      responses:
+        '200':
+          description: The new secret, shown only this once
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NewSecretResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /api/endpoints/{id}/diagnosis:
+    parameters:
+      - $ref: '#/components/parameters/EndpointId'
+    get:
+      operationId: diagnoseEndpoint
+      description: Plain-English explanation of why this endpoint's recent deliveries
+        fail, and what to do. Written by a language model from a masked summary of the
+        recent tries (no secrets, no payloads); falls back to fixed rules when the
+        model is slow, down, answers out of shape or gives unsafe advice. Cached per
+        new try; at most DIAGNOSIS_RATE_LIMIT_MAX requests per user per minute.
+      security:
+        - SessionCookie: []
+      responses:
+        '200':
+          description: The diagnosis
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DiagnosisResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /api/events:
+    get:
+      operationId: listEvents
+      description: >-
+        Your events, newest first, one page at a time. For the next page pass the id of the last
+        event you got as `before` (keyset pagination: every page is equally fast however deep).
+        Fewer than `limit` events means there are no more.
+      security:
+        - SessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - name: before
+          in: query
+          description: Id of the last event of the previous page.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Events
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventListResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+    post:
+      operationId: publishEvent
+      description: Internal services only. Accepts an event for a user and returns
+        at once; delivery to the user's subscribed endpoints happens in the
+        background. Retrying with the same Idempotency-Key and body returns the
+        same event_id and creates nothing new.
+      security:
+        - PublisherToken: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 255
+            pattern: ^[\x21-\x7E]+$
+            example: order-123-paid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PublishEventRequest'
+      responses:
+        '202':
+          description: Accepted (also for a retry of an accepted request)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublishResultResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /api/events/{id}:
+    parameters:
+      - $ref: '#/components/parameters/EventId'
+    get:
+      operationId: getEvent
+      description: The event with its full delivery history - every delivery (re-sends
+        included) and every try, with status code, error and response start.
+      security:
+        - SessionCookie: []
+      responses:
+        '200':
+          description: The event and its history
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventDetailResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+  /api/deliveries/{id}/resend:
+    parameters:
+      - $ref: '#/components/parameters/DeliveryId'
+    post:
+      operationId: resendDelivery
+      description: Queue a failed (dead) delivery again, as a new delivery with a fresh
+        24-hour window. Re-sends ignore the ordering key.
+      security:
+        - SessionCookie: []
+      responses:
+        '202':
+          description: Queued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResendResultResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+  /api/deliveries/resend:
+    post:
+      operationId: resendDeliveries
+      description: Queue again every failed (dead) delivery of one endpoint created in
+        [from, to). At most BULK_RESEND_LIMIT per request; repeat while
+        limit_reached is true.
+      security:
+        - SessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BulkResendRequest'
+      responses:
+        '202':
+          description: Queued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResendResultResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+  /api/notifications:
+    get:
+      operationId: listNotifications
+      description: Messages about your endpoints (failing, disabled), newest first.
+        This is the simulated notification; a real system would also email them.
+      security:
+        - SessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Notifications
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationListResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+components:
+  schemas:
+    RegisterRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+        - email
+        - password
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        email:
+          type: string
+          format: email
+          maxLength: 255
+        password:
+          type: string
+          minLength: 12
+          maxLength: 128
+    LoginRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - email
+        - password
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 255
+        password:
+          type: string
+          maxLength: 128
+    User:
+      type: object
+      required:
+        - id
+        - name
+        - email
+        - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        email:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+    UserResponse:
+      type: object
+      required:
+        - data
+        - message
+        - toast
+        - responseType
+      properties:
+        data:
+          $ref: '#/components/schemas/User'
+        message:
+          type: string
+        toast:
+          type: boolean
+        responseType:
+          type: string
+          const: success
+    EventType:
+      type: object
+      required:
+        - name
+        - description
+        - is_active
+        - created_at
+        - updated_at
+      properties:
+        name:
+          type: string
+          example: order.paid
+        description:
+          type:
+            - string
+            - 'null'
+        is_active:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    CreateEventTypeRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+      properties:
+        name:
+          type: string
+          maxLength: 100
+          pattern: ^[a-z0-9_]+(\.[a-z0-9_]+)+$
+          example: table.booked
+        description:
+          type:
+            - string
+            - 'null'
+          maxLength: 500
+    UpdateEventTypeRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        description:
+          type:
+            - string
+            - 'null'
+          maxLength: 500
+        is_active:
+          type: boolean
+    EventTypeResponse:
+      type: object
+      required:
+        - data
+        - message
+        - toast
+        - responseType
+      properties:
+        data:
+          $ref: '#/components/schemas/EventType'
+        message:
+          type: string
+        toast:
+          type: boolean
+        responseType:
+          type: string
+          const: success
+    EventTypeListResponse:
+      type: object
+      required:
+        - data
+        - message
+        - toast
+        - responseType
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/EventType'
+        message:
+          type: string
+        toast:
+          type: boolean
+        responseType:
+          type: string
+          const: success
+    Endpoint:
+      type: object
+      required:
+        - id
+        - url
+        - description
+        - status
+        - health
+        - event_types
+        - secrets
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        url:
+          type: string
+          example: https://example.com/webhooks
+        description:
+          type:
+            - string
+            - 'null'
+        status:
+          type: string
+          enum:
+            - active
+            - disabled
+        health:
+          $ref: '#/components/schemas/EndpointHealth'
+        event_types:
+          type: array
+          items:
+            type: string
+            example: order.paid
+        secrets:
+          type: array
+          description: Secrets that still sign deliveries. Values are never shown here.
+          items:
+            $ref: '#/components/schemas/EndpointSecret'
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    EndpointHealth:
+      type: object
+      description: Written by the workers. Setting status (PATCH) resets it.
+      required:
+        - consecutive_failures
+        - failing_since
+        - circuit_open_until
+        - disabled_reason
+      properties:
+        consecutive_failures:
+          type: integer
+          description: Failed tries in a row; 0 after any success.
+        failing_since:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: Start of the current failure streak.
+        circuit_open_until:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: Tries are paused until this time, then one probe try decides.
+        disabled_reason:
+          type:
+            - string
+            - 'null'
+          description: Why the system disabled the endpoint. null if the owner did, or it is active.
+    EndpointSecret:
+      type: object
+      required:
+        - id
+        - status
+        - created_at
+        - expires_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum:
+            - active
+            - retiring
+        created_at:
+          type: string
+          format: date-time
+        expires_at:
+          type:
+            - string
+            - 'null'
+          format: date-time
+    CreatedEndpoint:
+      allOf:
+        - $ref: '#/components/schemas/Endpoint'
+        - type: object
+          required:
+            - secret
+          properties:
+            secret:
+              type: string
+              description: Shown only in this response. Store it now.
+              example: whsec_...
+    NewSecret:
+      type: object
+      required:
+        - id
+        - secret
+        - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        secret:
+          type: string
+          description: Shown only in this response. Store it now.
+          example: whsec_...
+        created_at:
+          type: string
+          format: date-time
+    CreateEndpointRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - url
+        - event_types
+      properties:
+        url:
+          type: string
+          format: uri
+          maxLength: 2048
+          pattern: ^https://
+          description: Must be https and resolve only to public addresses.
+          example: https://example.com/webhooks
+        event_types:
+          type: array
+          minItems: 1
+          maxItems: 50
+          uniqueItems: true
+          items:
+            type: string
+            pattern: ^[a-z0-9_]+(\.[a-z0-9_]+)+$
+          example:
+            - order.paid
+        description:
+          type:
+            - string
+            - 'null'
+          maxLength: 255
+    UpdateEndpointRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        url:
+          type: string
+          format: uri
+          maxLength: 2048
+          pattern: ^https://
+        event_types:
+          type: array
+          minItems: 1
+          maxItems: 50
+          uniqueItems: true
+          items:
+            type: string
+            pattern: ^[a-z0-9_]+(\.[a-z0-9_]+)+$
+        description:
+          type:
+            - string
+            - 'null'
+          maxLength: 255
+        status:
+          type: string
+          enum:
+            - active
+            - disabled
+    RotateSecretRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        grace_seconds:
+          type: integer
+          minimum: 0
+          maximum: 604800
+          description: How long the old secret keeps signing. Default 86400 (24 hours).
+    EndpointResponse:
+      type: object
+      required:
+        - data
+        - message
+        - toast
+        - responseType
+      properties:
+        data:
+          $ref: '#/components/schemas/Endpoint'
+        message:
+          type: string
+        toast:
+          type: boolean
+        responseType:
+          type: string
+          const: success
+    EndpointListResponse:
+      type: object
+      required:
+        - data
+        - message
+        - toast
+        - responseType
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Endpoint'
+        message:
+          type: string
+        toast:
+          type: boolean
+        responseType:
+          type: string
+          const: success
+    CreatedEndpointResponse:
+      type: object
+      required:
+        - data
+        - message
+        - toast
+        - responseType
+      properties:
+        data:
+          $ref: '#/components/schemas/CreatedEndpoint'
+        message:
+          type: string
+        toast:
+          type: boolean
+        responseType:
+          type: string
+          const: success
+    NewSecretResponse:
+      type: object
+      required:
+        - data
+        - message
+        - toast
+        - responseType
+      properties:
+        data:
+          $ref: '#/components/schemas/NewSecret'
+        message:
+          type: string
+        toast:
+          type: boolean
+        responseType:
+          type: string
+          const: success
+    EventSummary:
+      type: object
+      required:
+        - id
+        - event_type
+        - ordering_key
+        - ordering_seq
+        - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        event_type:
+          type: string
+        ordering_key:
+          type:
+            - string
+            - 'null'
+        ordering_seq:
+          type:
+            - string
+            - 'null'
+          description: Position within the ordering key (a number, as a string).
+        created_at:
+          type: string
+          format: date-time
+          description: When the event was accepted. The 24-hour delivery window starts here.
+    EventDetail:
+      allOf:
+        - $ref: '#/components/schemas/EventSummary'
+        - type: object
+          required:
+            - payload
+            - deliveries
+          properties:
+            payload: {}
+            deliveries:
+              type: array
+              items:
+                $ref: '#/components/schemas/DeliveryHistory'
+    DeliveryHistory:
+      type: object
+      required:
+        - id
+        - endpoint_id
+        - status
+        - attempt_count
+        - next_attempt_at
+        - expires_at
+        - last_error_class
+        - replayed_from
+        - finished_at
+        - created_at
+        - attempts
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Also the webhook-id header the receiver gets.
+        endpoint_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum:
+            - pending
+            - in_flight
+            - succeeded
+            - dead
+            - cancelled
+        attempt_count:
+          type: integer
+        next_attempt_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+        last_error_class:
+          type:
+            - string
+            - 'null'
+        replayed_from:
+          type:
+            - string
+            - 'null'
+          format: uuid
+          description: Set on a manual re-send - the original delivery.
+        finished_at:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+        attempts:
+          type: array
+          items:
+            $ref: '#/components/schemas/DeliveryAttempt'
+    DeliveryAttempt:
+      type: object
+      required:
+        - attempt_no
+        - started_at
+        - duration_ms
+        - status_code
+        - error_class
+        - response_snippet
+      properties:
+        attempt_no:
+          type: integer
+        started_at:
+          type: string
+          format: date-time
+        duration_ms:
+          type: integer
+        status_code:
+          type:
+            - integer
+            - 'null'
+        error_class:
+          type:
+            - string
+            - 'null'
+          enum:
+            - timeout
+            - dns
+            - tls
+            - conn_refused
+            - http_4xx
+            - http_5xx
+            - redirect
+            - too_large
+            - ssrf_blocked
+            - null
+        response_snippet:
+          type:
+            - string
+            - 'null'
+          description: Start of the response body (secrets masked).
+    BulkResendRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - endpoint_id
+        - from
+      properties:
+        endpoint_id:
+          type: string
+          format: uuid
+        from:
+          type: string
+          format: date-time
+        to:
+          type: string
+          format: date-time
+          description: Default now. Must be after from.
+    ResendResult:
+      type: object
+      required:
+        - delivery_ids
+        - queued
+        - limit_reached
+      properties:
+        delivery_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: The new deliveries.
+        queued:
+          type: integer
+        limit_reached:
+          type: boolean
+          description: More may be left; send the same request again.
+    EventListResponse:
+      type: object
+      required:
+        - data
+        - message
+        - toast
+        - responseType
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/EventSummary'
+        message:
+          type: string
+        toast:
+          type: boolean
+        responseType:
+          type: string
+          const: success
+    EventDetailResponse:
+      type: object
+      required:
+        - data
+        - message
+        - toast
+        - responseType
+      properties:
+        data:
+          $ref: '#/components/schemas/EventDetail'
+        message:
+          type: string
+        toast:
+          type: boolean
+        responseType:
+          type: string
+          const: success
+    ResendResultResponse:
+      type: object
+      required:
+        - data
+        - message
+        - toast
+        - responseType
+      properties:
+        data:
+          $ref: '#/components/schemas/ResendResult'
+        message:
+          type: string
+        toast:
+          type: boolean
+        responseType:
+          type: string
+          const: success
+    Diagnosis:
+      type: object
+      required:
+        - category
+        - summary
+        - actions
+        - source
+        - model
+        - fallback_reason
+        - based_on
+        - generated_at
+        - cached
+      properties:
+        category:
+          type: string
+          enum:
+            - healthy
+            - no_data
+            - unreachable
+            - dns
+            - tls
+            - timeout
+            - server_error
+            - auth_rejected
+            - firewall
+            - not_found
+            - gone
+            - rate_limited
+            - payload_rejected
+            - redirect
+            - blocked_internal
+            - intermittent
+            - unknown
+        summary:
+          type: string
+        actions:
+          type: array
+          items:
+            type: string
+        source:
+          type: string
+          enum:
+            - model
+            - fallback
+          description: fallback = fixed rules (no failures, or the model was slow, down, off-format or gave unsafe advice).
+        model:
+          type:
+            - string
+            - 'null'
+        fallback_reason:
+          type:
+            - string
+            - 'null'
+          enum:
+            - no_failures
+            - model_timeout
+            - model_error
+            - invalid_output
+            - unsafe_output
+            - null
+        based_on:
+          type: object
+          required:
+            - attempts
+            - from
+            - to
+          properties:
+            attempts:
+              type: integer
+            from:
+              type:
+                - string
+                - 'null'
+              format: date-time
+            to:
+              type:
+                - string
+                - 'null'
+              format: date-time
+        generated_at:
+          type: string
+          format: date-time
+        cached:
+          type: boolean
+    DiagnosisResponse:
+      type: object
+      required:
+        - data
+        - message
+        - toast
+        - responseType
+      properties:
+        data:
+          $ref: '#/components/schemas/Diagnosis'
+        message:
+          type: string
+        toast:
+          type: boolean
+        responseType:
+          type: string
+          const: success
+    Notification:
+      type: object
+      required:
+        - id
+        - endpoint_id
+        - type
+        - message
+        - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        endpoint_id:
+          type:
+            - string
+            - 'null'
+          format: uuid
+        type:
+          type: string
+          enum:
+            - endpoint_failing
+            - endpoint_disabled
+        message:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+    NotificationListResponse:
+      type: object
+      required:
+        - data
+        - message
+        - toast
+        - responseType
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Notification'
+        message:
+          type: string
+        toast:
+          type: boolean
+        responseType:
+          type: string
+          const: success
+    Health:
+      type: object
+      required:
+        - status
+      properties:
+        status:
+          type: string
+          const: ok
+    ErrorResponse:
+      type: object
+      required:
+        - data
+        - message
+        - toast
+        - responseType
+      properties:
+        data:
+          type: 'null'
+        message:
+          type: string
+        toast:
+          type: boolean
+        responseType:
+          type: string
+          const: error
+    PublishEventRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - user_id
+        - event_type
+        - payload
+      properties:
+        user_id:
+          type: string
+          format: uuid
+          description: The user (tenant) the event belongs to.
+        event_type:
+          type: string
+          maxLength: 100
+          pattern: ^[a-z0-9_]+(\.[a-z0-9_]+)+$
+          example: order.paid
+        payload:
+          description: Any JSON object or array, up to MAX_PAYLOAD_BYTES (default 256 KB).
+          oneOf:
+            - type: object
+              additionalProperties: true
+            - type: array
+              items: {}
+          example:
+            order_id: order_123
+            amount: 499
+        ordering_key:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: Events with the same key reach each endpoint in publish order.
+          example: order_123
+    PublishResult:
+      type: object
+      required:
+        - event_id
+        - deliveries
+        - duplicate
+      properties:
+        event_id:
+          type: string
+          format: uuid
+        deliveries:
+          type: integer
+          description: How many endpoints the event will be delivered to.
+        duplicate:
+          type: boolean
+          description: true when this request repeated an earlier one (same Idempotency-Key and body).
+    PublishResultResponse:
+      type: object
+      required:
+        - data
+        - message
+        - toast
+        - responseType
+      properties:
+        data:
+          $ref: '#/components/schemas/PublishResult'
+        message:
+          type: string
+        toast:
+          type: boolean
+        responseType:
+          type: string
+          const: success
+    MessageResponse:
+      type: object
+      required:
+        - data
+        - message
+        - toast
+        - responseType
+      properties:
+        data:
+          type: 'null'
+        message:
+          type: string
+        toast:
+          type: boolean
+        responseType:
+          type: string
+          const: success
+    HealthResponse:
+      type: object
+      required:
+        - data
+        - message
+        - toast
+        - responseType
+      properties:
+        data:
+          $ref: '#/components/schemas/Health'
+        message:
+          type: string
+        toast:
+          type: boolean
+        responseType:
+          type: string
+          const: success
+    ReadinessResponse:
+      type: object
+      required:
+        - data
+        - message
+        - toast
+        - responseType
+      properties:
+        data:
+          type: object
+          required:
+            - status
+            - database
+            - redis
+            - shutting_down
+          properties:
+            status:
+              type: string
+              enum:
+                - ok
+                - unavailable
+            database:
+              type: string
+              enum:
+                - ok
+                - down
+            redis:
+              type: string
+              enum:
+                - ok
+                - down
+            shutting_down:
+              type: boolean
+        message:
+          type: string
+        toast:
+          type: boolean
+        responseType:
+          type: string
+          enum:
+            - success
+            - error
+  parameters:
+    Limit:
+      name: limit
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 50
+    EventId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    DeliveryId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    EndpointId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  responses:
+    BadRequest:
+      description: Malformed request
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    ValidationError:
+      description: Invalid request
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    RateLimited:
+      description: Too many requests
+      headers:
+        X-RateLimit-Limit:
+          schema:
+            type: integer
+        X-RateLimit-Remaining:
+          schema:
+            type: integer
+        Retry-After:
+          schema:
+            type: integer
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Unauthorized:
+      description: Not logged in, or wrong email or password
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Forbidden:
+      description: Account disabled, or not allowed
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    PayloadTooLarge:
+      description: Payload larger than allowed
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Conflict:
+      description: Already exists
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    ServerError:
+      description: Unexpected server error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+  securitySchemes:
+    PublisherToken:
+      type: http
+      scheme: bearer
+      description: PUBLISHER_TOKEN, held only by our internal services.
+    SessionCookie:
+      type: apiKey
+      in: cookie
+      name: sid
+      description: Set by POST /api/auth/login.

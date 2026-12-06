@@ -1,0 +1,21 @@
+{
+  "compilerOptions": {
+    "target": "ES2021",
+    "module": "CommonJS",
+    "moduleResolution": "node",
+    "rootDir": ".",
+    "baseUrl": ".",
+    // Import across folders as "@/common/logger" (= src/common/logger). tsc-alias rewrites these in
+    // dist/ after the build (Node does not know "@/"); jest maps them in jest*.config.cjs; tsx reads this.
+    "paths": { "@/*": ["src/*"] },
+    "outDir": "dist",
+    "strict": true,
+    "esModuleInterop": true,
+    "experimentalDecorators": true,
+    "emitDecoratorMetadata": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true
+  },
+  "include": ["src/**/*.ts", "tests/**/*.ts"],
+  "exclude": ["node_modules", "dist"]
+}

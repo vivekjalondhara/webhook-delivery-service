@@ -1,0 +1,157 @@
+x-app-env: &app-env
+  NODE_ENV: ${NODE_ENV:-development}
+  TRUST_PROXY: ${TRUST_PROXY:-0}
+  DATABASE_URL: postgres://postgres:postgres@postgres:5432/webhooks
+  REDIS_URL: redis://redis:6379/0
+  # Local demo only. Set your own in .env for anything shared.
+  SESSION_SECRET: ${SESSION_SECRET:?SESSION_SECRET must be set}
+  SECRET_ENCRYPTION_KEY: ${SECRET_ENCRYPTION_KEY:?SECRET_ENCRYPTION_KEY must be set}
+  PUBLISHER_TOKEN: ${PUBLISHER_TOKEN:?PUBLISHER_TOKEN must be set}
+  # Timings: set short values (RETRY_SCHEDULE=2s,4s,8s) to watch a whole delivery life.
+  RETRY_SCHEDULE: ${RETRY_SCHEDULE:-10s,30s,2m,10m,30m,1h,2h,4h}
+  BREAKER_COOLDOWN_SECONDS: ${BREAKER_COOLDOWN_SECONDS:-60}
+  # The test receiver has a private IP and plain http. Only this hostname skips the SSRF rules.
+  SSRF_ALLOWLIST_HOSTS: ${SSRF_ALLOWLIST_HOSTS-receiver}
+  # fake by default. For OpenRouter: DIAGNOSIS_PROVIDER=openrouter DIAGNOSIS_API_KEY=sk-or-... docker compose up
+  DIAGNOSIS_PROVIDER: ${DIAGNOSIS_PROVIDER:-fake}
+  DIAGNOSIS_API_KEY: ${DIAGNOSIS_API_KEY:-}
+  DIAGNOSIS_MODEL: ${DIAGNOSIS_MODEL:-}
+  # Free models answer in ~4-20 s; raise this with a real model or most answers come from the rules.
+  DIAGNOSIS_TIMEOUT_MS: ${DIAGNOSIS_TIMEOUT_MS:-8000}
+
+services:
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: webhooks
+    ports:
+      - '127.0.0.1:5432:5432'
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -U postgres -d webhooks]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Login sessions, the BullMQ delivery queue and the diagnosis cache. Append-only file, so a restart
+  # keeps sessions and queued jobs (lost jobs would be re-queued by the relay anyway).
+  # BullMQ needs maxmemory-policy noeviction, Redis's default.
+  redis:
+    image: redis:8
+    restart: unless-stopped
+    command: [redis-server, --appendonly, 'yes']
+    ports:
+      - '127.0.0.1:6384:6379'
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  # Runs migrations and seeders once, then exits. Safe to run on every start.
+  migrate:
+    build: .
+    command: npm run db:setup
+    environment:
+      <<: *app-env
+      # Local demo login only. Set your own in .env for anything shared.
+      ADMIN_NAME: ${ADMIN_NAME:-Admin}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@example.com}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?ADMIN_PASSWORD must be set}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # restart: Redis or Postgres slow at boot (or a crash) must not leave a service down for good.
+  api:
+    build: .
+    restart: unless-stopped
+    environment:
+      <<: *app-env
+      PORT: 3000
+    ports:
+      - '127.0.0.1:3000:3000'
+    # Ready = Postgres and Redis answer (GET /api/health/ready); docker compose ps shows "healthy".
+    healthcheck:
+      test: [CMD, wget, -qO-, http://127.0.0.1:3000/api/health/ready]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+  # Sends first tries. Two copies, as the assignment asks: they share the queue and never send the same try twice.
+  worker:
+    build: .
+    restart: unless-stopped
+    command: ['node', 'dist/worker/index.js']
+    environment:
+      <<: *app-env
+      SERVICE_NAME: worker
+      WORKER_QUEUES: fresh
+    deploy:
+      replicas: 2
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+  # Sends retries, in its own pool: a retry storm (failing endpoints, a backlog after an outage) cannot
+  # take the slots first tries need. Scale it on its own: docker compose up --scale retry-worker=3
+  retry-worker:
+    build: .
+    restart: unless-stopped
+    command: ['node', 'dist/worker/index.js']
+    environment:
+      <<: *app-env
+      SERVICE_NAME: retry-worker
+      WORKER_QUEUES: retry
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+  # Endpoint you control: register http://receiver:4000/hooks/<name>, steer it with
+  # PUT http://localhost:4000/control/<name> (see README).
+  receiver:
+    build: .
+    restart: unless-stopped
+    command: ['node', 'dist/receiver/index.js']
+    environment:
+      NODE_ENV: ${NODE_ENV:-development}
+      RECEIVER_PORT: 4000
+    ports:
+      - '127.0.0.1:4000:4000'
+
+  # Queue dashboard (Bull Board) at http://localhost:3001, like RabbitMQ's management UI. Development only,
+  # no login: started only on request with `docker compose up -d queue-dashboard`.
+  queue-dashboard:
+    build: .
+    profiles: [tools]
+    restart: unless-stopped
+    command: ['node', 'dist/queue-dashboard/index.js']
+    environment:
+      <<: *app-env
+      QUEUE_DASHBOARD_HOST: 0.0.0.0
+      QUEUE_DASHBOARD_PORT: 3001
+    ports:
+      - '127.0.0.1:3001:3001'
+    depends_on:
+      redis:
+        condition: service_healthy
+
+volumes:
+  pg-data:
+  redis-data:

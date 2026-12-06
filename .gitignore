@@ -1,0 +1,11 @@
+node_modules/
+dist/
+coverage/
+.env
+.env.*
+!.env.example
+
+# Internal planning notes, not part of the submission
+PLAN.md
+docs/superpowers/
+.superpowers/

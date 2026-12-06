@@ -1,0 +1,56 @@
+// Messages the caller sees. Log messages stay in the code: they are for developers, not users.
+
+export const COMMON_MESSAGES = {
+  SUCCESS: {
+    HEALTHY: 'Service is healthy.',
+    READY: 'Service is ready to take requests.',
+  },
+  ERROR: {
+    ROUTE_NOT_FOUND: "We couldn't find what you're looking for. Please check the address and try again.",
+    INVALID_JSON: "Something doesn't look right with this request. Please check that it is valid JSON and try again.",
+    BODY_TOO_LARGE: 'This request is too large. Please reduce its size and try again.',
+    BAD_REQUEST: "We couldn't read this request. Please check it and try again.",
+    UNSUPPORTED_CONTENT: 'Please send the request as UTF-8 JSON, uncompressed or compressed with gzip or deflate.',
+    INVALID_INPUT: 'Some of the information you entered is not valid. Please check it and try again.',
+    INTERNAL: 'Something went wrong on our side. Please try again in a few moments.',
+    SERVICE_UNAVAILABLE: "We're having trouble right now. Please try again shortly.",
+    NOT_READY: "This server isn't ready to take requests right now.",
+    ALREADY_EXISTS: 'This information has already been added.',
+    REFERENCE_NOT_FOUND: "Something this request refers to doesn't exist. Please check and try again.",
+    NOT_LOGGED_IN: 'Please sign in to continue.',
+    ADMIN_ONLY: "You don't have permission to do this. Please contact your administrator if you need access.",
+    TOO_MANY_REQUESTS: "You're doing that a little too quickly. Please wait a moment and try again.",
+  },
+} as const;
+
+// Joi messages for every schema, by error code. {{#label}} is the field name (shown without quotes),
+// so the caller still learns which field is wrong. A schema's own .messages() wins over these.
+export const VALIDATION_MESSAGES: Record<string, string> = {
+  'any.required': 'Please provide {{#label}}.',
+  'any.only': '{{#label}} must be one of: {{#valids}}.',
+  'string.base': '{{#label}} must be text.',
+  'string.empty': 'Please provide {{#label}}.',
+  'string.min': '{{#label}} must be at least {{#limit}} characters long.',
+  'string.max': '{{#label}} must be at most {{#limit}} characters long.',
+  'string.email': 'Please enter a valid email address.',
+  'string.guid': "{{#label}} isn't a valid ID. Please check it and try again.",
+  'string.uri': 'Please enter a valid web address for {{#label}}.',
+  'string.uriCustomScheme': '{{#label}} must start with https://.',
+  'string.pattern.base': "{{#label}} isn't in the right format.",
+  'number.base': '{{#label}} must be a number.',
+  'number.integer': '{{#label}} must be a whole number.',
+  'number.min': '{{#label}} must be {{#limit}} or more.',
+  'number.max': '{{#label}} must be {{#limit}} or less.',
+  'boolean.base': '{{#label}} must be true or false.',
+  'date.base': '{{#label}} must be a valid date and time, for example 2026-12-05T10:00:00Z.',
+  'date.format': '{{#label}} must be a valid date and time, for example 2026-12-05T10:00:00Z.',
+  'date.greater': '{{#label}} must be later than the start time.',
+  'array.base': '{{#label}} must be a list.',
+  'array.min': 'Please select at least {{#limit}} item for {{#label}}.',
+  'array.max': '{{#label}} can have at most {{#limit}} items.',
+  'array.unique': '{{#label}} contains the same value more than once.',
+  'alternatives.types': '{{#label}} must be a JSON object or array.',
+  'object.base': 'The request body must be a JSON object.',
+  'object.unknown': "We don't recognise the field {{#label}}. Please remove it and try again.",
+  'object.min': 'Please provide at least one field to change.',
+};
